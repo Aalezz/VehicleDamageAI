@@ -1,7 +1,6 @@
 # Suraya Car — Product Roadmap
 
-Vision: the most accurate AI-powered vehicle inspection platform — a professional
-mechanic and inspector in your pocket. Every prediction explained, every finding
+Vision: an AI vehicle inspection assistant. Every prediction explained, every finding
 with a confidence score, uncertain findings clearly labeled.
 
 This roadmap orders the full product specification by what is buildable now,
@@ -9,8 +8,8 @@ what needs data collection, and what needs a team. Honest estimates included.
 
 ## Phase 1 — SHIPPED (current app)
 
-- Exterior damage detection: 7 body zones (YOLOv8m, 82% mAP@0.5)
-- Severity classification: minor/moderate/severe (EfficientNetV2-S, ~89%)
+- Exterior damage detection: 7 body zones (YOLOv8m)
+- Severity classification: minor/moderate/severe (EfficientNetV2-S)
 - Explainable AI: Grad-CAM heatmaps + per-finding written explanations
 - Repair cost estimation with parts/labor/paint breakdown + repair time
 - Country-specific pricing: US, SA, AE, QA, KW, TR, YE, UK, EU

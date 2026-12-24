@@ -1,6 +1,8 @@
 # 🚗 Suraya Car (VehicleDamageAI)
 
-> **AI-powered vehicle damage detection, severity classification & repair cost estimation — now a full production web app.**
+> **Vehicle damage detection, severity classification and repair cost estimation, served as a web app and API.**
+
+> **Status:** the web app, API and tests work. Trained weights are not included in this repository, and no accuracy figure is published until an evaluation run is saved here. Without weights the app refuses to analyse a photo rather than show a guess.
 
 [![Python](https://img.shields.io/badge/Python-3.10+-blue?logo=python)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.111+-009688?logo=fastapi)](https://fastapi.tiangolo.com)
@@ -8,7 +10,7 @@
 [![YOLOv8](https://img.shields.io/badge/YOLOv8-Ultralytics-brightgreen)](https://ultralytics.com)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
-Upload a photo of a damaged vehicle and get, in under a second:
+Upload a photo of a damaged vehicle and get:
 
 1. **Where** the damage is and which part is affected (YOLOv8m)
 2. **How severe** it is — minor / moderate / severe (EfficientNetV2-S)
@@ -17,7 +19,7 @@ Upload a photo of a damaged vehicle and get, in under a second:
 
 ## What's in v2.0
 
-The original Colab research pipeline is now a sellable, multi-user web product:
+The original Colab pipeline is now a multi-user web app:
 
 | Capability | Details |
 |---|---|
@@ -42,10 +44,11 @@ pip install -r requirements.txt
 
 cp .env.example .env      # set SECRET_KEY!
 
-# Place your trained weights (optional but recommended):
+# Place your trained weights (required for real analysis):
 #   models/yolov8_detector.pt
 #   models/efficientnetv2.pth
-# Without them the app falls back to a pretrained detector so it still runs.
+# Without them the app starts but reports that no analysis was performed.
+# DEMO_MODE=true returns sample results for frontend work and tests.
 
 uvicorn app.main:app --reload
 ```
@@ -108,17 +111,17 @@ Photo ──► YOLOv8m detector ──► crop regions ──► EfficientNetV2
 
 - **Damage classes (7):** Bonnet, Bumper, Dickey, Door, Fender, Light, Windshield
 - **Severity:** minor 🟢 / moderate 🟡 / severe 🔴
-- **Performance:** YOLOv8m mAP@0.5 ≈ 0.82 · classifier val acc ≈ 89% · < 0.3 s/image on GPU
+- **Severity labels** come from the damaged area, not from human labels, so severity accuracy measures agreement with that rule.
 
 ## Training
 
-The full training pipeline lives in [`notebooks/VehicleDamageAI_Colab.ipynb`](notebooks/VehicleDamageAI_Colab.ipynb) (Google Colab, ~45 min on a T4). It exports the two weight files the app consumes.
+The full training pipeline lives in [`notebooks/VehicleDamageAI_Colab.ipynb`](notebooks/VehicleDamageAI_Colab.ipynb) (Google Colab; needs your own `ROBOFLOW_API_KEY`). It exports the two weight files the app consumes.
 
 ## Scaling to 1,000+ users
 
 - Switch to Postgres: `DATABASE_URL=postgresql+psycopg2://...`
 - Run 1 uvicorn worker per GPU; add replicas behind nginx/Traefik
-- GPU strongly recommended (~0.3 s/image vs several seconds on CPU)
+- GPU strongly recommended
 - Rate limits and monthly quotas are already enforced per user
 - For billing, wire the Stripe env vars and add a checkout webhook (schema is plan-ready: `users.plan`)
 
