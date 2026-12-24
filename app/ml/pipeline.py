@@ -1,4 +1,4 @@
-"""Photo -> damaged parts (YOLOv8) and severity (EfficientNetV2) -> repair cost.
+"""Photo -> damaged parts (YOLOv8) and severity (an image classifier) -> repair cost.
 
 Both models are in `models/` and were trained with the scripts in `training/`:
     yolov8_detector.pt   finds the damaged parts
@@ -25,7 +25,6 @@ settings = get_settings()
 
 DAMAGE_CLASSES = ["Bonnet", "Bumper", "Dickey", "Door", "Fender", "Light", "Windshield"]
 SEVERITY_CLASSES = ["minor", "moderate", "severe"]
-SEVERITY_MODEL = "tf_efficientnetv2_b0.in1k"
 
 CLASS_COLORS = {
     0: (255, 99, 71), 1: (30, 144, 255), 2: (255, 165, 0), 3: (50, 205, 50),
@@ -43,6 +42,17 @@ class PipelineResult:
     gradcam_image: str | None = None
     model_source: str = "trained"
     warning: str | None = None
+
+
+def load_severity(path, **options):
+    """Build the severity model from the file written by training/train_severity.py."""
+    import timm
+    import torch
+
+    saved = torch.load(path, map_location="cpu", weights_only=True)
+    model = timm.create_model(saved["model"], pretrained=False, num_classes=len(SEVERITY_CLASSES), **options)
+    model.load_state_dict({k: v.float() if v.is_floating_point() else v for k, v in saved["weights"].items()})
+    return model.eval()
 
 
 class DamagePipeline:
@@ -79,20 +89,18 @@ class DamagePipeline:
                 self.model_source = "missing"
                 return
 
-            import timm
             import torch
             from ultralytics import YOLO
 
             self._device = "cuda" if torch.cuda.is_available() else "cpu"
             self._detector = YOLO(str(detector_path))
-            model = timm.create_model(SEVERITY_MODEL, pretrained=False, num_classes=len(SEVERITY_CLASSES))
-            weights = torch.load(classifier_path, map_location="cpu", weights_only=True)
-            model.load_state_dict({k: v.float() if v.is_floating_point() else v for k, v in weights.items()})
-            self._classifier = model.to(self._device).eval()
+            model = load_severity(classifier_path).to(self._device)
+            self._classifier = model
             if settings.enable_gradcam:
                 try:
                     from pytorch_grad_cam import GradCAM
-                    self._gradcam = GradCAM(model=model, target_layers=[model.conv_head])
+                    last_layer = model.conv_head if hasattr(model, "conv_head") else model.stages[-1]
+                    self._gradcam = GradCAM(model=model, target_layers=[last_layer])
                 except ImportError as exc:
                     logger.warning("Grad-CAM unavailable: %s", exc)
             self.model_source = "trained"
@@ -157,7 +165,7 @@ class DamagePipeline:
         augment = quality == "high"
 
         with self._infer_lock:
-            yolo_out = self._detector(img_bgr, conf=conf, imgsz=imgsz,
+            yolo_out = self._detector(img_bgr, conf=conf, iou=0.5, imgsz=imgsz,
                                       augment=augment, verbose=False)[0]
 
             severity, sev_conf, overlay = "", 0.0, None

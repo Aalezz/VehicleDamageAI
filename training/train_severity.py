@@ -2,8 +2,9 @@
 
     python training/train_severity.py
 
+Trains a few small models, keeps the one with the best validation score and tests only that one.
 Downloads https://www.kaggle.com/datasets/prajwalbhamere/car-damage-severity-dataset (no account needed).
-Writes models/severity.pt and training/results_severity.json. Takes about 10 minutes on a Colab T4.
+Writes models/severity.pt and training/results_severity.json. Takes about 15 minutes on a Colab T4.
 """
 import argparse
 import hashlib
@@ -23,14 +24,10 @@ from torchvision import transforms
 
 ROOT = Path(__file__).resolve().parent.parent
 LEVELS = ["minor", "moderate", "severe"]
-MODEL = "tf_efficientnetv2_b0.in1k"
+MODELS = ["tf_efficientnetv2_b0.in1k", "convnext_nano.in12k_ft_in1k", "tiny_vit_11m_224.dist_in22k_ft_in1k"]
 SIZE = 224
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-
-
-def build_model(pretrained: bool = False) -> nn.Module:
-    return timm.create_model(MODEL, pretrained=pretrained, num_classes=len(LEVELS), drop_rate=0.3)
 
 
 def find_photos(folder: Path) -> tuple[list, list]:
@@ -47,15 +44,21 @@ def find_photos(folder: Path) -> tuple[list, list]:
 
 
 class Photos(Dataset):
+    """Keeps small copies in memory, because opening the originals every epoch is slower than training."""
+
     def __init__(self, items: list, transform):
-        self.items, self.transform = items, transform
+        self.transform, self.items = transform, []
+        for path, level in items:
+            photo = Image.open(path).convert("RGB")
+            photo.thumbnail((640, 640))
+            self.items.append((photo, level))
 
     def __len__(self) -> int:
         return len(self.items)
 
     def __getitem__(self, i: int):
-        path, level = self.items[i]
-        return self.transform(Image.open(path).convert("RGB")), level
+        photo, level = self.items[i]
+        return self.transform(photo), level
 
 
 @torch.no_grad()
@@ -68,14 +71,37 @@ def predict(model, loader) -> tuple[list[int], list[int]]:
     return truths, predictions
 
 
+def fit(name: str, pretrained: bool, epochs: int, train_loader, validation_loader) -> tuple[float, int, dict]:
+    """Return the best validation macro F1, its epoch and the weights at that epoch."""
+    torch.manual_seed(0)
+    model = timm.create_model(name, pretrained=pretrained, num_classes=len(LEVELS), drop_rate=0.3).to(DEVICE)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=2e-4, weight_decay=0.05)
+    schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, 2e-4, total_steps=epochs * len(train_loader))
+    loss_function = nn.CrossEntropyLoss(label_smoothing=0.1)
+    best = (-1.0, 0, {})
+    for epoch in range(1, epochs + 1):
+        model.train()
+        for images, levels in train_loader:
+            loss_function(model(images.to(DEVICE)), levels.to(DEVICE)).backward()
+            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+            schedule.step()
+            optimizer.zero_grad()
+        score = f1_score(*predict(model, validation_loader), average="macro")
+        print(f"{name} epoch {epoch}: validation macro F1 {score:.3f}", flush=True)
+        if score > best[0]:
+            best = (score, epoch, {k: v.detach().cpu().clone() for k, v in model.state_dict().items()})
+    return best
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", type=Path, help="folder with the photos, instead of downloading them")
     parser.add_argument("--epochs", type=int, default=25)
+    parser.add_argument("--models", nargs="+", default=MODELS)
     parser.add_argument("--not-pretrained", action="store_true", help="for quick tests without a download")
     args = parser.parse_args()
     random.seed(0)
-    torch.manual_seed(0)
     if args.data is None:
         import kagglehub
 
@@ -90,32 +116,19 @@ def main() -> None:
     ])
     plain = transforms.Compose([transforms.Resize((SIZE, SIZE)), *final])
     train_loader = DataLoader(Photos(training, varied), 32, shuffle=True, num_workers=2, drop_last=True)
-    validation_loader = DataLoader(Photos(validation, plain), 64, num_workers=2)
-    test_loader = DataLoader(Photos(test, plain), 64, num_workers=2)
+    validation_loader = DataLoader(Photos(validation, plain), 64)
+    test_loader = DataLoader(Photos(test, plain), 64)
 
-    model = build_model(not args.not_pretrained).to(DEVICE)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4, weight_decay=0.05)
-    schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, 3e-4, total_steps=args.epochs * len(train_loader))
-    loss_function = nn.CrossEntropyLoss(label_smoothing=0.1)
-    best_score, best_epoch, best_state = -1.0, 0, None
-    for epoch in range(1, args.epochs + 1):
-        model.train()
-        for images, levels in train_loader:
-            loss_function(model(images.to(DEVICE)), levels.to(DEVICE)).backward()
-            optimizer.step()
-            schedule.step()
-            optimizer.zero_grad()
-        score = f1_score(*predict(model, validation_loader), average="macro")
-        print(f"epoch {epoch}: validation macro F1 {score:.3f}", flush=True)
-        if score > best_score:
-            best_score, best_epoch = score, epoch
-            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
-
-    model.load_state_dict(best_state)
+    runs = {name: fit(name, not args.not_pretrained, args.epochs, train_loader, validation_loader) for name in args.models}
+    chosen = max(runs, key=lambda name: runs[name][0])
+    _, best_epoch, weights = runs[chosen]
+    model = timm.create_model(chosen, pretrained=False, num_classes=len(LEVELS)).to(DEVICE)
+    model.load_state_dict(weights)
     truths, predictions = predict(model, test_loader)
     counts = Counter(truths)
     report = {
-        "model": MODEL, "best_epoch": best_epoch,
+        "model": chosen, "best_epoch": best_epoch,
+        "validation_macro_f1": {name: round(score, 3) for name, (score, _, _) in runs.items()},
         "photos": {"train": len(training), "validation": len(validation), "test": len(test)},
         "test": {
             "accuracy": round(sum(t == p for t, p in zip(truths, predictions)) / len(truths), 3),
@@ -127,7 +140,8 @@ def main() -> None:
                              "counts": confusion_matrix(truths, predictions, labels=[0, 1, 2]).tolist()},
     }
     (ROOT / "models").mkdir(exist_ok=True)
-    torch.save({k: v.half() if v.is_floating_point() else v for k, v in best_state.items()}, ROOT / "models" / "severity.pt")
+    half = {k: v.half() if v.is_floating_point() else v for k, v in weights.items()}
+    torch.save({"model": chosen, "weights": half}, ROOT / "models" / "severity.pt")
     (ROOT / "training" / "results_severity.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
 
