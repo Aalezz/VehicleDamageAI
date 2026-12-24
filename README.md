@@ -27,6 +27,7 @@ Average precision (AP50) for each part:
 
 - The part finder is the weaker half. With the setting used in the app, it finds 46% of the damaged parts, and 46% of the parts it marks are right. It is best on windscreens and weakest on fenders.
 - Severity is hardest in the middle: the model recognises 82% of minor, 60% of moderate and 79% of severe damage. It confuses minor with severe in only 3 of 248 photos.
+- I checked the severity test for copies as well. Two of the 248 photos also appear in training as resized copies. Without them the accuracy is 74.0%, so they do not explain the result.
 - The repair cost comes from a fixed price table, not from a model. It is a rough guide, not a quote.
 
 ## What I fixed along the way
@@ -69,6 +70,7 @@ curl -X POST localhost:8000/api/v1/assess -H "X-API-Key: vda_..." -F 'file=@car.
 |---|---|
 | `training/train_detector.py` | Cleans the labels, makes the split, trains and tests YOLOv8s |
 | `training/train_severity.py` | Compares three models, tests the best one |
+| `training/check_copies.py` | Looks for near-copies between the severity training and test photos |
 | `training/export_demo.py` | Converts both models to ONNX for the browser demo |
 | `app/ml/pipeline.py` | Runs both models and adds the prices |
 | `demo/` | The same steps in JavaScript. Run `export_demo.py` first to create the two model files |
@@ -87,7 +89,6 @@ They cover accounts, limits, the API, the demo's prices and what happens when a 
 - Seven parts only: bonnet, bumper, boot, door, fender, light and windscreen.
 - The part finder expects a damaged car. On a car that is fine it can still mark a part.
 - The detector learned from small photos (about 256 pixels), and none are known to be from Saudi roads.
-- For the severity test, exact copies of test photos were removed from training. Resized or cropped copies were not checked for, so the real accuracy may be a little lower.
 
 ## Next steps
 

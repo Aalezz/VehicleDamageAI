@@ -42,5 +42,11 @@
         72
       ]
     ]
+  },
+  "near_copies": {
+    "test_photos": 248,
+    "with_a_near_copy_in_training": 2,
+    "accuracy_on_near_copies": 1.0,
+    "accuracy_without_them": 0.74
   }
 }
