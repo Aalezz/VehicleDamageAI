@@ -3,9 +3,11 @@
     DEMO_MODE=true pytest tests/ -v
 """
 import os
+import tempfile
 
 os.environ["DEMO_MODE"] = "true"
-os.environ["DATABASE_URL"] = "sqlite:///./test.db"
+# A new database per run, so one run's upgraded accounts do not affect the next.
+os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/test.db"
 
 import pytest
 from fastapi.testclient import TestClient
