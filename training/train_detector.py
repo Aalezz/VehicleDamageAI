@@ -80,7 +80,8 @@ def prepare(source: Path, target: Path) -> tuple[Path, dict]:
     cut = len(groups) // 10
     parts = {"test": groups[:cut], "val": groups[cut : 2 * cut], "train": groups[2 * cut :]}
 
-    shutil.rmtree(target, ignore_errors=True)
+    for folder in ("images", "labels"):
+        shutil.rmtree(target / folder, ignore_errors=True)
     boxes = Counter()
     for part, members in parts.items():
         for folder in ("images", "labels"):
@@ -102,6 +103,48 @@ def prepare(source: Path, target: Path) -> tuple[Path, dict]:
     }
 
 
+def corners(box) -> tuple:
+    x, y, w, h = box
+    return x - w / 2, y - h / 2, x + w / 2, y + h / 2
+
+
+def overlap(a, b) -> float:
+    a, b = corners(a), corners(b)
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    shared = max(w, 0) * max(h, 0)
+    return shared / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - shared)
+
+
+def find_parts(model: YOLO, folder: Path, size: int) -> list[tuple[list, list]]:
+    """Return (true parts, found parts) per photo. Found parts are (kind, confidence, box), surest first."""
+    photos = []
+    for image in sorted((folder.parent.parent / "images" / folder.name).iterdir()):
+        true = [line.split() for line in (folder / f"{image.stem}.txt").read_text().splitlines()]
+        found = model.predict(str(image), conf=0.05, iou=0.5, imgsz=size, verbose=False)[0].boxes
+        found = sorted(zip(found.cls.tolist(), found.conf.tolist(), found.xywhn.tolist()), key=lambda f: -f[1])
+        photos.append(([(int(kind), [float(v) for v in box]) for kind, *box in true], found))
+    return photos
+
+
+def score(photos: list, confidence: float) -> dict:
+    """Precision and recall when every part above `confidence` is shown, as the app does."""
+    right = shown = total = 0
+    for true, found in photos:
+        left = list(true)
+        total += len(true)
+        for kind, sure, box in found:
+            if sure < confidence:
+                continue
+            shown += 1
+            best = max((t for t in left if t[0] == int(kind)), key=lambda t: overlap(t[1], box), default=None)
+            if best and overlap(best[1], box) >= 0.5:
+                right += 1
+                left.remove(best)
+    precision, recall = right / max(shown, 1), right / max(total, 1)
+    return {"confidence": confidence, "precision": round(precision, 3), "recall": round(recall, 3),
+            "f1": round(2 * precision * recall / max(precision + recall, 1e-9), 3)}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
@@ -110,22 +153,31 @@ def main() -> None:
     parser.add_argument("--size", type=int, default=640)
     parser.add_argument("--batch", type=int, default=16)
     parser.add_argument("--work", type=Path, default=Path("detector_data"))
+    parser.add_argument("--test-only", action="store_true", help="test models/yolov8_detector.pt without training")
     args = parser.parse_args()
 
     config, data = prepare(args.source, args.work)
     print(json.dumps(data, indent=2), flush=True)
-    model = YOLO(args.model)
-    model.train(data=str(config), epochs=args.epochs, imgsz=args.size, batch=args.batch, patience=20, cos_lr=True,
-                seed=0, project=str(args.work.resolve() / "runs"), name="detector", exist_ok=True, verbose=False, plots=False)
+    weights = ROOT / "models" / "yolov8_detector.pt"
+    if not args.test_only:
+        model = YOLO(args.model)
+        model.train(data=str(config), epochs=args.epochs, imgsz=args.size, batch=args.batch, patience=20, cos_lr=True,
+                    seed=0, project=str(args.work.resolve() / "runs"), name="detector", exist_ok=True, verbose=False,
+                    plots=False)
+        weights.parent.mkdir(exist_ok=True)
+        shutil.copy(model.trainer.best, weights)
 
-    best = Path(model.trainer.best)
-    (ROOT / "models").mkdir(exist_ok=True)
-    shutil.copy(best, ROOT / "models" / "yolov8_detector.pt")
-    test = YOLO(best).val(data=str(config), split="test", imgsz=args.size, plots=False, verbose=False).box
+    model = YOLO(weights)
+    test = model.val(data=str(config), split="test", imgsz=args.size, plots=False, verbose=False).box
+    # Choose how sure the app must be on the validation photos, then measure that choice once on the test photos.
+    labels = args.work / "labels"
+    choices = [score(find_parts(model, labels / "val", args.size), c / 100) for c in range(10, 75, 5)]
+    chosen = max(choices, key=lambda c: c["f1"])["confidence"]
     report = {
         "model": args.model, "image_size": args.size, "data": data,
         "test": {"map50": round(float(test.map50), 3), "map50_95": round(float(test.map), 3),
                  "precision": round(float(test.mp), 3), "recall": round(float(test.mr), 3)},
+        "in_the_app": score(find_parts(model, labels / "test", args.size), chosen),
         "test_ap50_by_part": {model.names[int(c)]: round(float(a), 3) for c, a in zip(test.ap_class_index, test.ap50)},
     }
     (ROOT / "training" / "results_detector.json").write_text(json.dumps(report, indent=2) + "\n")
