@@ -12,11 +12,8 @@ venv/
 *.db
 *.sqlite3
 
-# Model weights (distribute via HuggingFace Hub / releases, not git)
-models/*.pt
-models/*.pth
-models/*.onnx
-!models/.gitkeep
+# Training data and runs
+detector_data/
 
 # ML artifacts
 runs/

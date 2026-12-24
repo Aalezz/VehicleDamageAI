@@ -145,3 +145,16 @@ def test_api_key_flow(token):
         files={"file": ("car.jpg", _fake_jpeg(), "image/jpeg")},
     )
     assert r.status_code == 401
+
+
+def test_missing_models_give_a_warning_and_no_made_up_result(monkeypatch, tmp_path):
+    import cv2
+    import numpy as np
+
+    from app.ml import pipeline
+
+    monkeypatch.setattr(pipeline.settings, "demo_mode", False)
+    monkeypatch.setattr(pipeline.settings, "models_dir", tmp_path)
+    photo = cv2.imencode(".jpg", np.zeros((40, 60, 3), np.uint8))[1].tobytes()
+    result = pipeline.DamagePipeline().assess(photo)
+    assert result.damages == [] and result.model_source == "missing" and "severity.pt" in result.warning

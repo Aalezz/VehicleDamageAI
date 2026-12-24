@@ -23,8 +23,7 @@ class Settings(BaseSettings):
     # --- ML models ---
     models_dir: Path = BASE_DIR / "models"
     detector_weights: str = "yolov8_detector.pt"
-    classifier_weights: str = "efficientnetv2.pth"
-    detector_fallback: str = "yolov8n.pt"
+    classifier_weights: str = "severity.pt"
     default_confidence: float = 0.25
     enable_gradcam: bool = True
     demo_mode: bool = False

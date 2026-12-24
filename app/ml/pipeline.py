@@ -1,12 +1,11 @@
-"""Two-stage inference pipeline: YOLOv8 detection -> EfficientNetV2-S severity -> cost.
+"""Photo -> damaged parts (YOLOv8) and severity (EfficientNetV2) -> repair cost.
 
-Loads your trained weights from `models/` when present:
-    models/yolov8_detector.pt   (Stage 1 - trained YOLOv8m)
-    models/efficientnetv2.pth   (Stage 2 - trained severity classifier)
+Both models are in `models/` and were trained with the scripts in `training/`:
+    yolov8_detector.pt   finds the damaged parts
+    severity.pt          rates the whole photo as minor, moderate or severe
 
-Falls back to a pretrained YOLOv8n detector + heuristic severity when trained
-weights are missing (results flagged `model_source: fallback`).
-DEMO_MODE=true skips torch entirely (mock results) - for CI/frontend work.
+If a file is missing, no analysis is done and the result says so.
+DEMO_MODE=true returns sample results without loading torch, for tests and frontend work.
 """
 from __future__ import annotations
 
@@ -26,6 +25,7 @@ settings = get_settings()
 
 DAMAGE_CLASSES = ["Bonnet", "Bumper", "Dickey", "Door", "Fender", "Light", "Windshield"]
 SEVERITY_CLASSES = ["minor", "moderate", "severe"]
+SEVERITY_MODEL = "tf_efficientnetv2_b0.in1k"
 
 CLASS_COLORS = {
     0: (255, 99, 71), 1: (30, 144, 255), 2: (255, 165, 0), 3: (50, 205, 50),
@@ -68,77 +68,42 @@ class DamagePipeline:
             return cls._instance
 
     def _ensure_loaded(self) -> None:
-        if settings.demo_mode or self._detector is not None:
-            return
         with self._load_lock:
-            if self._detector is not None:
+            if self.model_source == "trained":
                 return
+            detector_path = settings.models_dir / settings.detector_weights
+            classifier_path = settings.models_dir / settings.classifier_weights
+            missing = [path.name for path in (detector_path, classifier_path) if not path.exists()]
+            if missing:
+                logger.error("Model files missing in %s: %s", settings.models_dir, ", ".join(missing))
+                self.model_source = "missing"
+                return
+
+            import timm
             import torch
             from ultralytics import YOLO
 
             self._device = "cuda" if torch.cuda.is_available() else "cpu"
-            det_path = settings.models_dir / settings.detector_weights
-            if det_path.exists():
-                self._detector = YOLO(str(det_path))
-                self.model_source = "trained"
-            else:
-                logger.warning("Trained detector not found at %s - using pretrained fallback", det_path)
-                self._detector = YOLO(settings.detector_fallback)
-                self.model_source = "fallback"
+            self._detector = YOLO(str(detector_path))
+            model = timm.create_model(SEVERITY_MODEL, pretrained=False, num_classes=len(SEVERITY_CLASSES))
+            weights = torch.load(classifier_path, map_location="cpu", weights_only=True)
+            model.load_state_dict({k: v.float() if v.is_floating_point() else v for k, v in weights.items()})
+            self._classifier = model.to(self._device).eval()
+            if settings.enable_gradcam:
+                try:
+                    from pytorch_grad_cam import GradCAM
+                    self._gradcam = GradCAM(model=model, target_layers=[model.conv_head])
+                except ImportError as exc:
+                    logger.warning("Grad-CAM unavailable: %s", exc)
+            self.model_source = "trained"
 
-            clf_path = settings.models_dir / settings.classifier_weights
-            if clf_path.exists():
-                self._classifier = self._build_classifier(str(clf_path))
-            else:
-                logger.warning("Severity classifier not found at %s - using heuristic severity", clf_path)
-                self.model_source = "fallback"
-
-    def _build_classifier(self, ckpt_path: str):
-        import timm
+    def _classify_severity(self, img_bgr: np.ndarray, explain: bool) -> tuple[str, float, np.ndarray | None]:
+        """Rate the whole photo, the way the training photos were labelled."""
         import torch
-        import torch.nn as nn
+        from PIL import Image
 
-        class SeverityClassifier(nn.Module):
-            def __init__(self, nc: int = 3):
-                super().__init__()
-                self.backbone = timm.create_model(
-                    "efficientnetv2_s", pretrained=False, num_classes=0, global_pool="avg"
-                )
-                fdim = self.backbone.num_features
-                self.head = nn.Sequential(
-                    nn.Dropout(0.3), nn.Linear(fdim, 512), nn.ReLU(),
-                    nn.BatchNorm1d(512), nn.Dropout(0.2), nn.Linear(512, nc),
-                )
-
-            def forward(self, x):
-                return self.head(self.backbone(x))
-
-            def cam_layer(self):
-                return self.backbone.conv_head
-
-        model = SeverityClassifier(nc=len(SEVERITY_CLASSES))
-        ckpt = torch.load(ckpt_path, map_location=self._device)
-        state = ckpt.get("model", ckpt) if isinstance(ckpt, dict) else ckpt
-        model.load_state_dict(state)
-        model.to(self._device).eval()
-
-        if settings.enable_gradcam:
-            try:
-                from pytorch_grad_cam import GradCAM
-                self._gradcam = GradCAM(model=model, target_layers=[model.cam_layer()])
-            except Exception as exc:
-                logger.warning("Grad-CAM unavailable: %s", exc)
-        return model
-
-    def _classify_severity(self, crop_bgr: np.ndarray) -> tuple[str, float, np.ndarray | None]:
-        if self._classifier is None:
-            return "moderate", 0.5, None
-
-        import cv2
-        import torch
-
-        img = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2RGB)
-        img = cv2.resize(img, (224, 224)).astype(np.float32) / 255.0
+        small = Image.fromarray(img_bgr[:, :, ::-1]).resize((224, 224), Image.Resampling.BILINEAR)
+        img = np.asarray(small, dtype=np.float32) / 255.0
         mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
         std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
         tensor = torch.from_numpy(((img - mean) / std).transpose(2, 0, 1)).unsqueeze(0).to(self._device)
@@ -146,17 +111,15 @@ class DamagePipeline:
         with torch.no_grad():
             probs = torch.softmax(self._classifier(tensor), dim=1)[0]
         idx = int(probs.argmax())
-        severity, conf = SEVERITY_CLASSES[idx], float(probs[idx])
 
         overlay = None
-        if self._gradcam is not None:
+        if explain and self._gradcam is not None:
             try:
                 from pytorch_grad_cam.utils.image import show_cam_on_image
-                grayscale = self._gradcam(input_tensor=tensor)[0]
-                overlay = show_cam_on_image(img, grayscale, use_rgb=True)
+                overlay = show_cam_on_image(img, self._gradcam(input_tensor=tensor)[0], use_rgb=True)
             except Exception as exc:
-                logger.debug("Grad-CAM failed: %s", exc)
-        return severity, conf, overlay
+                logger.warning("Grad-CAM failed: %s", exc)
+        return SEVERITY_CLASSES[idx], float(probs[idx]), overlay
 
     def assess(self, image_bytes: bytes, conf: float | None = None,
                include_images: bool = True, quality: str = "standard",
@@ -177,18 +140,13 @@ class DamagePipeline:
         if img_bgr is None:
             raise ValueError("Could not decode image. Please upload a valid JPEG/PNG.")
 
-        h, w = img_bgr.shape[:2]
         annotated = img_bgr.copy()
         result = PipelineResult(model_source=self.model_source)
-        overlays: list[tuple[np.ndarray, str]] = []
 
-        if self.model_source == "fallback":
-            # A generic pretrained detector CANNOT detect damage. Never show
-            # fake results - tell the operator to install the trained weights.
+        if self.model_source != "trained":
             result.warning = (
-                "Trained damage model is not installed on this server. "
-                "Place yolov8_detector.pt and efficientnetv2.pth in the models/ folder "
-                "and restart. No analysis was performed to avoid inaccurate results."
+                "The damage models are not installed on this server, so the photo was not analysed. "
+                "Put yolov8_detector.pt and severity.pt in the models/ folder."
             )
             if include_images:
                 result.annotated_image = _b64_jpeg(annotated)
@@ -202,21 +160,15 @@ class DamagePipeline:
             yolo_out = self._detector(img_bgr, conf=conf, imgsz=imgsz,
                                       augment=augment, verbose=False)[0]
 
+            severity, sev_conf, overlay = "", 0.0, None
+            if len(yolo_out.boxes):
+                severity, sev_conf, overlay = self._classify_severity(img_bgr, explain=include_images)
+
             for box in yolo_out.boxes:
                 cls_id = int(box.cls[0])
                 det_conf = float(box.conf[0])
                 x1, y1, x2, y2 = map(int, box.xyxy[0])
-                pad = 10
-                crop = img_bgr[max(0, y1 - pad):min(h, y2 + pad), max(0, x1 - pad):min(w, x2 + pad)]
-                if crop.size == 0:
-                    continue
-
-                if self.model_source == "trained":
-                    dmg = DAMAGE_CLASSES[cls_id] if cls_id < len(DAMAGE_CLASSES) else "Unknown"
-                else:
-                    dmg = self._detector.names.get(cls_id, "Unknown")
-
-                severity, sev_conf, overlay = self._classify_severity(crop)
+                dmg = DAMAGE_CLASSES[cls_id]
                 cost = estimate_cost(dmg, severity, cost_multiplier)
                 result.damages.append({
                     "damage_type": dmg,
@@ -228,18 +180,18 @@ class DamagePipeline:
                 })
                 result.total_min += cost["cost_min"]
                 result.total_max += cost["cost_max"]
-                if overlay is not None:
-                    overlays.append((overlay, f"{dmg} [{severity}]"))
 
-                color = CLASS_COLORS.get(cls_id, (255, 255, 255))[::-1]
-                cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
-                cv2.putText(annotated, f"{dmg}[{severity}]{det_conf:.2f}",
-                            (x1, max(y1 - 8, 15)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
+                # Drawn relative to the photo's size, so it stays readable on large phone photos.
+                scale = max(annotated.shape[:2]) / 1000
+                color = CLASS_COLORS[cls_id][::-1]
+                cv2.rectangle(annotated, (x1, y1), (x2, y2), color, max(2, round(3 * scale)))
+                cv2.putText(annotated, f"{dmg} {det_conf:.0%}", (x1 + 4, max(y1 - round(8 * scale), round(24 * scale))),
+                            cv2.FONT_HERSHEY_SIMPLEX, max(0.5, 0.8 * scale), color, max(1, round(2 * scale)))
 
         if include_images:
             result.annotated_image = _b64_jpeg(annotated)
-            if overlays:
-                result.gradcam_image = _b64_jpeg(_stack_overlays(overlays))
+            if overlay is not None:
+                result.gradcam_image = _b64_jpeg(cv2.cvtColor(cv2.resize(overlay, (448, 448)), cv2.COLOR_RGB2BGR))
 
         result.inference_ms = round((time.perf_counter() - start) * 1000, 1)
         return result
@@ -264,13 +216,3 @@ def _b64_jpeg(img_bgr: np.ndarray) -> str:
     import cv2
     ok, buf = cv2.imencode(".jpg", img_bgr, [cv2.IMWRITE_JPEG_QUALITY, 88])
     return base64.b64encode(buf.tobytes()).decode() if ok else ""
-
-
-def _stack_overlays(overlays: list[tuple[np.ndarray, str]]) -> np.ndarray:
-    import cv2
-    tiles = []
-    for overlay_rgb, label in overlays:
-        tile = cv2.cvtColor(cv2.resize(overlay_rgb, (320, 320)), cv2.COLOR_RGB2BGR)
-        cv2.putText(tile, label, (8, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
-        tiles.append(tile)
-    return np.vstack(tiles)
