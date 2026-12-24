@@ -1,0 +1,21 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      # DEMO_MODE needs no PyTorch, so the model packages are left out.
+      - run: >
+          pip install fastapi "uvicorn[standard]" python-multipart pydantic pydantic-settings sqlalchemy bcrypt
+          PyJWT email-validator opencv-python-headless pillow numpy fpdf2 stripe pytest httpx
+      - run: pytest tests -q
+        env: { DEMO_MODE: "true" }
