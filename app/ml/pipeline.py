@@ -165,7 +165,7 @@ class DamagePipeline:
         augment = quality == "high"
 
         with self._infer_lock:
-            yolo_out = self._detector(img_bgr, conf=conf, iou=0.5, imgsz=imgsz,
+            yolo_out = self._detector(img_bgr, conf=conf, iou=0.5, imgsz=imgsz, rect=False,
                                       augment=augment, verbose=False)[0]
 
             severity, sev_conf, overlay = "", 0.0, None

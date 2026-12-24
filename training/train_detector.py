@@ -120,7 +120,7 @@ def find_parts(model: YOLO, folder: Path, size: int) -> list[tuple[list, list]]:
     photos = []
     for image in sorted((folder.parent.parent / "images" / folder.name).iterdir()):
         true = [line.split() for line in (folder / f"{image.stem}.txt").read_text().splitlines()]
-        found = model.predict(str(image), conf=0.05, iou=0.5, imgsz=size, verbose=False)[0].boxes
+        found = model.predict(str(image), conf=0.05, iou=0.5, imgsz=size, rect=False, verbose=False)[0].boxes
         found = sorted(zip(found.cls.tolist(), found.conf.tolist(), found.xywhn.tolist()), key=lambda f: -f[1])
         photos.append(([(int(kind), [float(v) for v in box]) for kind, *box in true], found))
     return photos
