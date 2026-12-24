@@ -2,8 +2,10 @@
 
     DEMO_MODE=true pytest tests/ -v
 """
+import json
 import os
 import tempfile
+from pathlib import Path
 
 os.environ["DEMO_MODE"] = "true"
 # A new database per run, so one run's upgraded accounts do not affect the next.
@@ -12,9 +14,12 @@ os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/test.db"
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import get_settings
 from app.main import app
+from app.ml.cost_engine import COST_TABLE
 
 client = TestClient(app)
+ROOT = Path(__file__).resolve().parent.parent
 
 EMAIL = "test@example.com"
 PASSWORD = "supersecret123"
@@ -158,3 +163,14 @@ def test_missing_models_give_a_warning_and_no_made_up_result(monkeypatch, tmp_pa
     photo = cv2.imencode(".jpg", np.zeros((40, 60, 3), np.uint8))[1].tobytes()
     result = pipeline.DamagePipeline().assess(photo)
     assert result.damages == [] and result.model_source == "missing" and "severity.pt" in result.warning
+
+
+def test_demo_uses_the_same_prices_and_results():
+    demo = json.loads((ROOT / "demo" / "prices.json").read_text())
+    for part, levels in demo["prices"].items():
+        for level, price in levels.items():
+            assert tuple(price) == COST_TABLE[part, level]
+    for name in ("results_detector.json", "results_severity.json"):
+        assert (ROOT / "demo" / name).read_text() == (ROOT / "training" / name).read_text()
+    chosen = json.loads((ROOT / "training" / "results_detector.json").read_text())["in_the_app"]["confidence"]
+    assert get_settings().default_confidence == chosen

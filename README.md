@@ -1,157 +1,106 @@
-# 🚗 Suraya Car (VehicleDamageAI)
+# VehicleDamageAI
 
-> **Vehicle damage detection, severity classification and repair cost estimation, served as a web app and API.**
+Upload a photo of a damaged car to see which parts are damaged, how severe the damage is and a rough repair cost.
 
-> **Status:** the web app, API and tests work. Trained weights are not included in this repository, and no accuracy figure is published until an evaluation run is saved here. Without weights the app refuses to analyse a photo rather than show a guess.
+**[Try it in your browser](https://aalezz.github.io/demos/car-damage/)**. Both models run on your device, so your photo is not uploaded.
 
-[![Python](https://img.shields.io/badge/Python-3.10+-blue?logo=python)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.111+-009688?logo=fastapi)](https://fastapi.tiangolo.com)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.3-red?logo=pytorch)](https://pytorch.org)
-[![YOLOv8](https://img.shields.io/badge/YOLOv8-Ultralytics-brightgreen)](https://ultralytics.com)
-[![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
+![Example result](docs/example.jpg)
 
-Upload a photo of a damaged vehicle and get:
+This repository holds the trained models, the scripts that train and test them, and a full web app with an API.
 
-1. **Where** the damage is and which part is affected (YOLOv8m)
-2. **How severe** it is — minor / moderate / severe (EfficientNetV2-S)
-3. **Why** the model decided that (Grad-CAM heatmaps)
-4. **How much** the repair will cost (rule-based cost engine)
+## Results
 
-## What's in v2.0
+Measured on photos that were not used for training.
 
-The original Colab pipeline is now a multi-user web app:
+| Step | Model | Result |
+|---|---|---|
+| Find the damaged parts | YOLOv8s | **0.455 mAP50**, 0.260 mAP50-95 on 127 photos |
+| Rate the severity | ConvNeXt Nano | **74.2% accuracy**, 0.736 macro F1 on 248 photos. Always guessing the most common level gives 36.7% |
 
-| Capability | Details |
-|---|---|
-| REST API | FastAPI, OpenAPI docs at `/docs` |
-| Web app | Polished single-page frontend at `/` — upload, results, dashboard |
-| Accounts | Email + password registration, JWT sessions |
-| API keys | Per-user keys (`X-API-Key` header) for programmatic access |
-| Plans & quotas | Free / Pro / Business monthly quotas, enforced server-side |
-| Rate limiting | Per-user sliding window (default 20 req/min) |
-| Usage history | Every assessment stored and queryable |
-| Deployment | Dockerfile + docker-compose, SQLite → Postgres via one env var |
-| Tests | `pytest` suite that runs without GPU (`DEMO_MODE=true`) |
+Average precision (AP50) for each part:
 
-## Quick start
+| Windshield | Bonnet (hood) | Boot (trunk) | Light | Bumper | Door | Fender |
+|---|---|---|---|---|---|---|
+| 0.74 | 0.55 | 0.54 | 0.38 | 0.36 | 0.34 | 0.26 |
+
+**How to read this**
+
+- The part finder is the weaker half. With the setting used in the app, it finds 46% of the damaged parts, and 46% of the parts it marks are right. It is best on windscreens and weakest on fenders.
+- Severity is hardest in the middle: the model recognises 82% of minor, 60% of moderate and 79% of severe damage. It confuses minor with severe in only 3 of 248 photos.
+- The repair cost comes from a fixed price table, not from a model. It is a rough guide, not a quote.
+
+## What I fixed along the way
+
+- **Copies of one photo in training and test.** The original split of the detector's data had 116 photos with copies on both sides, which makes a model look better than it is. The training script groups copies, by file name and by picture, and makes a new split.
+- **Wrong boxes.** The label files mix boxes and outlines. YOLO reads the boxes in such files as outlines, so every label is now converted to a clean box first.
+- **Severity guessed from size.** An earlier version called a large damaged area "severe" and then trained a model to repeat that rule. It now learns from photos that people labelled.
+- **Choosing a model.** Three small models were compared on validation photos (macro F1: EfficientNetV2-B0 0.642, ConvNeXt Nano 0.759, TinyViT-11M 0.741). The choice was made on the validation photos, not on the test photos.
+
+## Run the web app
+
+You need Python 3.10 or later.
 
 ```bash
 git clone https://github.com/Aalezz/VehicleDamageAI.git
 cd VehicleDamageAI
-
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-
-cp .env.example .env      # set SECRET_KEY!
-
-# Place your trained weights (required for real analysis):
-#   models/yolov8_detector.pt
-#   models/efficientnetv2.pth
-# Without them the app starts but reports that no analysis was performed.
-# DEMO_MODE=true returns sample results for frontend work and tests.
-
-uvicorn app.main:app --reload
+cp .env.example .env        # set SECRET_KEY to a long random text
+uvicorn app.main:app
 ```
 
-Open **http://localhost:8000** for the web app, **http://localhost:8000/docs** for the API.
+Open http://localhost:8000 for the app and http://localhost:8000/docs for the API. Or run `docker compose up --build`.
 
-### Docker
+The app adds what the demo does not have:
+
+- a heatmap of what the severity model looked at
+- inspections of several photos, with a grade from A to E and a PDF report
+- prices adjusted to the car's make, age and country, and a VIN lookup
+- accounts, API keys, monthly limits and optional Stripe payments. Payments are off until you add your own keys.
 
 ```bash
-cp .env.example .env      # edit SECRET_KEY
-docker compose up --build
+curl -X POST localhost:8000/api/v1/assess -H "X-API-Key: vda_..." -F 'file=@car.jpg'
 ```
 
-## API usage
+## Train the models again
 
-```bash
-# Register + login
-curl -X POST localhost:8000/api/v1/auth/register \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"you@example.com","password":"yourpassword1"}'
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Aalezz/VehicleDamageAI/blob/main/training/colab.ipynb) Takes about an hour and a quarter on a free GPU.
 
-TOKEN=$(curl -s -X POST localhost:8000/api/v1/auth/login \
-  -d 'username=you@example.com&password=yourpassword1' | jq -r .access_token)
-
-# Assess a photo
-curl -X POST 'localhost:8000/api/v1/assess?confidence=0.25' \
-  -H "Authorization: Bearer $TOKEN" \
-  -F 'file=@car_damage.jpg'
-```
-
-Response (truncated):
-
-```json
-{
-  "damages": [
-    {"damage_type": "Door", "severity": "moderate",
-     "detection_confidence": 0.91, "severity_confidence": 0.87,
-     "repair": "Body filler + repaint", "cost_min": 500, "cost_max": 1200,
-     "box": [120, 200, 420, 480]}
-  ],
-  "total_min": 500, "total_max": 1200, "currency": "USD",
-  "inference_ms": 240.5,
-  "annotated_image": "<base64 JPEG>", "gradcam_image": "<base64 JPEG>"
-}
-```
-
-Or create an API key in the dashboard and call with `-H "X-API-Key: vda_..."`.
-
-## Architecture
-
-```
-Photo ──► YOLOv8m detector ──► crop regions ──► EfficientNetV2-S severity
-                │                                      │
-                ▼                                      ▼
-         annotated image                        Grad-CAM heatmap
-                └──────────────┬───────────────────────┘
-                               ▼
-                     Cost engine ──► JSON report ($ min–max)
-```
-
-- **Damage classes (7):** Bonnet, Bumper, Dickey, Door, Fender, Light, Windshield
-- **Severity:** minor 🟢 / moderate 🟡 / severe 🔴
-- **Severity labels** come from the damaged area, not from human labels, so severity accuracy measures agreement with that rule.
-
-## Training
-
-The full training pipeline lives in [`notebooks/VehicleDamageAI_Colab.ipynb`](notebooks/VehicleDamageAI_Colab.ipynb) (Google Colab; needs your own `ROBOFLOW_API_KEY`). It exports the two weight files the app consumes.
-
-## Scaling to 1,000+ users
-
-- Switch to Postgres: `DATABASE_URL=postgresql+psycopg2://...`
-- Run 1 uvicorn worker per GPU; add replicas behind nginx/Traefik
-- GPU strongly recommended
-- Rate limits and monthly quotas are already enforced per user
-- For billing, wire the Stripe env vars and add a checkout webhook (schema is plan-ready: `users.plan`)
-
-## Project structure
-
-```
-app/
-├── main.py              # FastAPI app
-├── config.py            # env-based settings
-├── auth.py              # JWT, API keys, quotas, rate limiting
-├── database.py, models.py, schemas.py
-├── routers/             # auth, account, assess
-├── ml/
-│   ├── pipeline.py      # 2-stage inference (lazy-loaded, thread-safe)
-│   └── cost_engine.py   # repair cost rules
-└── static/index.html    # web frontend
-tests/test_api.py        # runs without GPU (DEMO_MODE)
-Dockerfile, docker-compose.yml
-```
+| File | What it does |
+|---|---|
+| `training/train_detector.py` | Cleans the labels, makes the split, trains and tests YOLOv8s |
+| `training/train_severity.py` | Compares three models, tests the best one |
+| `training/export_demo.py` | Converts both models to ONNX for the browser demo |
+| `app/ml/pipeline.py` | Runs both models and adds the prices |
+| `demo/` | The same steps in JavaScript. Run `export_demo.py` first to create the two model files |
 
 ## Tests
 
 ```bash
-DEMO_MODE=true pytest tests/ -v
+DEMO_MODE=true pytest
 ```
 
-## License
+They cover accounts, limits, the API, the demo's prices and what happens when a model file is missing. They do not need a GPU. The browser version was compared with the Python app on 24 test photos, and both marked the same parts on all of them.
 
-MIT — see [LICENSE](LICENSE).
+## Limits
 
-## Disclaimer
+- Works best on one clear, close photo of the damage. Damage under the bodywork cannot be seen.
+- Seven parts only: bonnet, bumper, boot, door, fender, light and windscreen.
+- The part finder expects a damaged car. On a car that is fine it can still mark a part.
+- The detector learned from small photos (about 256 pixels), and none are known to be from Saudi roads.
+- For the severity test, exact copies of test photos were removed from training. Resized or cropped copies were not checked for, so the real accuracy may be a little lower.
 
-Cost estimates are indicative only, based on US average repair pricing. Actual costs vary by location, vehicle make/model, and repair shop.
+## Next steps
+
+- Collect and label local photos, and test on them.
+- Tell scratches, dents and broken glass apart.
+- Replace the price table with prices from real repair invoices.
+
+## Data and licences
+
+- Detector photos: [Car Damage Detection](https://universe.roboflow.com/capstone-nh0nc/car-damage-detection-t0g92) on Roboflow Universe, CC BY 4.0.
+- Severity photos: [Car damage severity dataset](https://www.kaggle.com/datasets/prajwalbhamere/car-damage-severity-dataset) by Prajwal Bhamere on Kaggle. The photos are not included here.
+- The code in this repository is [MIT](LICENSE). Ultralytics YOLO, which the detector uses, is [AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE), so check its terms before using the detector in a closed product.
+
+## Author
+
+Alezz Aldumaini · [Portfolio](https://aalezz.github.io)

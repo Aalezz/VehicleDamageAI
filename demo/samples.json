@@ -1,0 +1,10 @@
+{
+ "credit": "Sample photos: Car Damage Detection data set on Roboflow Universe, CC BY 4.0. The detector did not see them in training. The last one shows a mistake: the dented part is the bonnet, not a door.",
+ "files": [
+  "sample-1.jpg",
+  "sample-2.jpg",
+  "sample-3.jpg",
+  "sample-4.jpg",
+  "sample-5.jpg"
+ ]
+}

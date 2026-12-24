@@ -25,3 +25,6 @@ datasets/
 Thumbs.db
 .vscode/
 .idea/
+
+# Created by training/export_demo.py
+demo/*.onnx

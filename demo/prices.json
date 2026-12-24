@@ -1,0 +1,175 @@
+{
+ "parts": [
+  "Bonnet",
+  "Bumper",
+  "Dickey",
+  "Door",
+  "Fender",
+  "Light",
+  "Windshield"
+ ],
+ "levels": [
+  "minor",
+  "moderate",
+  "severe"
+ ],
+ "prices": {
+  "Bonnet": {
+   "minor": [
+    200,
+    600,
+    "Surface repair + repaint"
+   ],
+   "moderate": [
+    600,
+    1500,
+    "Panel repair + repaint"
+   ],
+   "severe": [
+    1500,
+    4000,
+    "Full panel replacement"
+   ]
+  },
+  "Bumper": {
+   "minor": [
+    150,
+    400,
+    "Touch-up + polish"
+   ],
+   "moderate": [
+    400,
+    900,
+    "Partial replacement"
+   ],
+   "severe": [
+    900,
+    2500,
+    "Full bumper replacement"
+   ]
+  },
+  "Dickey": {
+   "minor": [
+    200,
+    500,
+    "Dent repair + repaint"
+   ],
+   "moderate": [
+    500,
+    1200,
+    "Panel repair"
+   ],
+   "severe": [
+    1200,
+    3000,
+    "Panel replacement"
+   ]
+  },
+  "Door": {
+   "minor": [
+    150,
+    500,
+    "Paintless dent repair + touch-up"
+   ],
+   "moderate": [
+    500,
+    1200,
+    "Body filler + repaint"
+   ],
+   "severe": [
+    1200,
+    3500,
+    "Door panel replacement"
+   ]
+  },
+  "Fender": {
+   "minor": [
+    150,
+    400,
+    "Paintless dent repair + polish"
+   ],
+   "moderate": [
+    400,
+    1000,
+    "Repair + repaint"
+   ],
+   "severe": [
+    1000,
+    2800,
+    "Fender replacement"
+   ]
+  },
+  "Light": {
+   "minor": [
+    100,
+    300,
+    "Bulb/lens replacement"
+   ],
+   "moderate": [
+    300,
+    700,
+    "Assembly repair"
+   ],
+   "severe": [
+    700,
+    2000,
+    "Full assembly replacement"
+   ]
+  },
+  "Windshield": {
+   "minor": [
+    200,
+    400,
+    "Chip repair"
+   ],
+   "moderate": [
+    400,
+    900,
+    "Crack repair or replacement"
+   ],
+   "severe": [
+    900,
+    2500,
+    "Full windshield replacement"
+   ]
+  }
+ },
+ "countries": [
+  {
+   "name": "United States",
+   "multiplier": 1.0
+  },
+  {
+   "name": "Saudi Arabia",
+   "multiplier": 0.8
+  },
+  {
+   "name": "UAE",
+   "multiplier": 0.95
+  },
+  {
+   "name": "Qatar",
+   "multiplier": 1.0
+  },
+  {
+   "name": "Kuwait",
+   "multiplier": 0.9
+  },
+  {
+   "name": "Turkey",
+   "multiplier": 0.55
+  },
+  {
+   "name": "Yemen",
+   "multiplier": 0.4
+  },
+  {
+   "name": "United Kingdom",
+   "multiplier": 1.15
+  },
+  {
+   "name": "Europe",
+   "multiplier": 1.05
+  }
+ ]
+}

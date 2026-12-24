@@ -1,0 +1,38 @@
+{
+  "model": "yolov8s.pt",
+  "image_size": 640,
+  "data": {
+    "photos": {
+      "test": 127,
+      "val": 127,
+      "train": 3258
+    },
+    "boxes": {
+      "test": 236,
+      "val": 240,
+      "train": 6522
+    },
+    "photos_in_both_training_and_test_of_the_original_split": 116
+  },
+  "test": {
+    "map50": 0.455,
+    "map50_95": 0.26,
+    "precision": 0.452,
+    "recall": 0.494
+  },
+  "in_the_app": {
+    "confidence": 0.15,
+    "precision": 0.458,
+    "recall": 0.462,
+    "f1": 0.46
+  },
+  "test_ap50_by_part": {
+    "Bonnet": 0.547,
+    "Bumper": 0.364,
+    "Dickey": 0.544,
+    "Door": 0.345,
+    "Fender": 0.263,
+    "Light": 0.383,
+    "Windshield": 0.736
+  }
+}

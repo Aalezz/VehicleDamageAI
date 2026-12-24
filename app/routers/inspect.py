@@ -6,12 +6,14 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from ..auth import enforce_quota, enforce_rate_limit, get_current_user, require_plan
+from ..config import get_settings
 from ..database import get_db
 from ..ml.cost_engine import vehicle_multiplier
 from ..ml.inspection import build_inspection_report
 from ..ml.pipeline import DamagePipeline
 from ..models import Assessment, User
 
+settings = get_settings()
 router = APIRouter(prefix="/api/v1", tags=["inspection"])
 
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
@@ -25,7 +27,7 @@ ANGLE_NAMES = ["front", "front-left", "left", "rear-left", "rear",
 @router.post("/inspect")
 async def inspect_vehicle(
     files: list[UploadFile] = File(..., description=f"2-{MAX_PHOTOS} photos covering the whole car"),
-    confidence: float = Query(0.25, ge=0.05, le=0.9),
+    confidence: float = Query(settings.default_confidence, ge=0.05, le=0.9),
     vehicle_make: str = Query("", max_length=40),
     vehicle_model: str = Query("", max_length=60),
     vehicle_year: int = Query(0, ge=0, le=2030),

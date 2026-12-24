@@ -6,12 +6,14 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from ..auth import enforce_quota, enforce_rate_limit, get_current_user
+from ..config import get_settings
 from ..database import get_db
 from ..ml.cost_engine import vehicle_multiplier
 from ..ml.pipeline import DamagePipeline
 from ..models import Assessment, User
 from ..schemas import AssessmentOut, DamageItem
 
+settings = get_settings()
 router = APIRouter(prefix="/api/v1", tags=["assessment"])
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -21,7 +23,7 @@ ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
 @router.post("/assess", response_model=AssessmentOut)
 async def assess_damage(
     file: UploadFile = File(..., description="Photo of the damaged vehicle (JPEG/PNG/WebP)"),
-    confidence: float = Query(0.25, ge=0.05, le=0.9),
+    confidence: float = Query(settings.default_confidence, ge=0.05, le=0.9),
     include_images: bool = Query(True, description="Return annotated + Grad-CAM images (base64)"),
     vehicle_make: str = Query("", max_length=40),
     vehicle_model: str = Query("", max_length=60),

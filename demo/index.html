@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101512">
+<title>Car damage detection | Alezz Aldumaini</title>
+<meta name="description" content="Upload a photo of a damaged car to see which parts are damaged, how severe it is and a rough repair cost. It runs in your browser.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Car damage detection">
+<meta property="og:description" content="Upload a photo of a damaged car to see which parts are damaged, how severe it is and a rough repair cost. It runs in your browser.">
+<meta property="og:url" content="https://aalezz.github.io/demos/car-damage/">
+<link rel="canonical" href="https://aalezz.github.io/demos/car-damage/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101512'/%3E%3Ctext x='6' y='23' font-family='monospace' font-size='20' fill='%23c6f47b'%3EA.%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<style>
+.photo{position:relative;display:grid;place-items:center;min-height:300px;border:1px dashed var(--line);border-radius:8px;overflow:hidden;background:var(--bg);text-align:center;color:var(--muted)}
+.photo.over{border-color:var(--mint)}
+.photo canvas{display:block;max-width:100%;max-height:70vh}
+.photo p{margin:0;padding:24px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap}
+.thumbs button{padding:0;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:none;line-height:0}
+.thumbs button:hover{border-color:var(--mint)}
+.thumbs img{width:84px;height:60px;object-fit:cover}
+.total{font-size:clamp(34px,4.4vw,52px);line-height:1.05;letter-spacing:-.06em;font-weight:700;margin:4px 0 14px}
+.levels{display:grid;gap:8px;margin:0 0 24px}
+.level{display:grid;grid-template-columns:76px 1fr 42px;gap:10px;align-items:center;font-size:14px;color:var(--muted)}
+.level i{display:block;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.level i:before{content:"";display:block;height:100%;width:var(--share);background:var(--line)}
+.level.chosen{color:var(--text);font-weight:700}
+.level.chosen i:before{background:var(--amber)}
+.parts{list-style:none;margin:0;padding:0}
+.parts li{display:flex;justify-content:space-between;gap:14px;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.parts small{display:block;color:var(--muted)}
+.parts b{white-space:nowrap}
+.swatch{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:8px}
+</style>
+</head>
+<body>
+<header class="top"><nav class="nav wrap" aria-label="Main navigation"><a class="brand" href="https://aalezz.github.io/"><span class="mark">A.</span> Alezz Aldumaini</a><a class="pill" href="https://github.com/Aalezz/VehicleDamageAI">View the code ↗</a></nav></header>
+<main class="wrap">
+<div class="head"><div class="eyebrow">Live demo / Computer vision</div><h1>What would it cost to&nbsp;fix?</h1><p>Add a photo of a damaged car. One model finds the damaged parts, a second one rates how severe the damage is, and a price table gives a rough repair cost. Your photo stays in your browser.</p></div>
+<div class="grid">
+<section class="panel">
+<div class="photo" id="drop"><p id="hint">Loading the models, about 50 MB the first time…</p><canvas id="canvas" hidden aria-label="Your photo with the damaged parts marked"></canvas></div>
+<div class="row"><button class="btn" id="choose" type="button" disabled>Choose a photo</button><input type="file" id="file" accept="image/*" hidden><div class="thumbs" id="samples"></div></div>
+<p class="muted small" id="credit"></p>
+</section>
+<section class="panel" aria-live="polite">
+<h2>Rough repair cost</h2>
+<div class="total" id="total">–</div>
+<label style="margin-bottom:22px">Where the repair is done<select id="country"></select></label>
+<h2>Severity of the damage</h2>
+<div class="levels" id="levels"></div>
+<h2>Damaged parts</h2>
+<ul class="parts" id="parts"><li class="muted">Add a photo to see them.</li></ul>
+</section>
+</div>
+<section class="panel">
+<h2>How good is it?</h2>
+<div class="stats" id="stats"></div>
+<p class="muted small">Prices are rough figures from a fixed table, not a quote, and hidden damage cannot be seen in a photo. The models work best on one clear, close photo of the damage. They expect a damaged car, so they can also mark parts of a car that is fine. The full project adds accounts, reports and an API: <a href="https://github.com/Aalezz/VehicleDamageAI">see the code</a>.</p>
+</section>
+</main>
+<footer class="footer wrap"><span>Alezz Aldumaini · AI Engineer</span><a href="https://aalezz.github.io/#work">More projects</a></footer>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const element = (tag, properties, ...children) => {
+  const node = Object.assign(document.createElement(tag), properties);
+  node.append(...children);
+  return node;
+};
+const NAMES = { Dickey: 'Boot (trunk)', Bonnet: 'Bonnet (hood)' };
+const COLOURS = ['#ff6347', '#5ab0ff', '#ffa500', '#4fe04f', '#d77bf0', '#ffd700', '#00ced1'];
+const LONGEST_SIDE = 1600;
+const money = (value) => `$${Math.round(value).toLocaleString('en-US')}`;
+const percent = (value) => `${Math.round(value * 100)}%`;
+const read = async (file) => {
+  const response = await fetch(file);
+  if (!response.ok) throw new Error(`${file}: ${response.status}`);
+  return response.json();
+};
+
+let settings;
+let photo;
+let result;
+let request = 0;
+const worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module' });
+
+function draw() {
+  const canvas = $('canvas');
+  // Small photos are drawn larger, so that the boxes and labels stay sharp.
+  const zoom = Math.max(1, 1000 / Math.max(photo.width, photo.height));
+  canvas.width = photo.width * zoom;
+  canvas.height = photo.height * zoom;
+  const context = canvas.getContext('2d');
+  context.scale(zoom, zoom);
+  context.drawImage(photo, 0, 0);
+  // At least 13 pixels high on the screen, also on a phone.
+  const unit = Math.max(Math.max(photo.width, photo.height) / 1000, photo.width / $('drop').clientWidth / 2);
+  context.lineWidth = 4 * unit;
+  context.font = `bold ${26 * unit}px Arial, sans-serif`;
+  context.textBaseline = 'top';
+  for (const { part, confidence, box: [x1, y1, x2, y2] } of result?.damages || []) {
+    const label = `${settings.parts[part]} ${percent(confidence)}`;
+    const width = context.measureText(label).width + 12 * unit;
+    context.strokeStyle = COLOURS[part];
+    context.fillStyle = COLOURS[part];
+    context.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    const y = Math.max(0, y1 - 34 * unit);
+    context.fillRect(x1, y, width, 34 * unit);
+    context.fillStyle = '#101512';
+    context.fillText(label, x1 + 6 * unit, y + 5 * unit);
+  }
+}
+
+function show() {
+  if (!result) return;
+  draw();
+  const { damages, levels } = result;
+  const level = levels.indexOf(Math.max(...levels));
+  const country = settings.countries[$('country').value];
+  $('levels').replaceChildren(...settings.levels.map((name, i) => {
+    const row = element('div', { className: `level${damages.length && i === level ? ' chosen' : ''}` },
+      name[0].toUpperCase() + name.slice(1), element('i', {}), element('span', { textContent: damages.length ? percent(levels[i]) : '–' }));
+    row.style.setProperty('--share', damages.length ? percent(levels[i]) : '0%');
+    return row;
+  }));
+  if (!damages.length) {
+    $('total').textContent = '–';
+    $('parts').replaceChildren(element('li', { textContent: 'No damage found. Try a closer or clearer photo.' }));
+    return;
+  }
+  let [low, high] = [0, 0];
+  $('parts').replaceChildren(...damages.map(({ part, confidence }) => {
+    const name = settings.parts[part];
+    const [from, to, repair] = settings.prices[name][settings.levels[level]];
+    low += from * country.multiplier;
+    high += to * country.multiplier;
+    const swatch = element('span', { className: 'swatch' });
+    swatch.style.background = COLOURS[part];
+    return element('li', {}, element('span', {}, swatch, NAMES[name] || name, element('small', { textContent: `${repair}. Detected with ${percent(confidence)} confidence.` })),
+      element('b', { textContent: `${money(from * country.multiplier)} – ${money(to * country.multiplier)}` }));
+  }));
+  $('total').textContent = `${money(low)} – ${money(high)}`;
+}
+
+function message(text) {
+  $('hint').textContent = text;
+  $('hint').hidden = !text;
+  $('canvas').hidden = Boolean(text);
+}
+
+async function analyse(blob) {
+  try {
+    const image = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, LONGEST_SIDE / Math.max(image.width, image.height));
+    photo = new OffscreenCanvas(Math.round(image.width * scale), Math.round(image.height * scale));
+    photo.getContext('2d').drawImage(image, 0, 0, photo.width, photo.height);
+  } catch {
+    message('This file could not be opened as a photo. Please choose a JPG or PNG.');
+    return;
+  }
+  result = undefined;
+  message('');
+  draw();
+  $('total').textContent = 'Analysing…';
+  $('levels').replaceChildren();
+  $('parts').replaceChildren(element('li', { className: 'muted', textContent: 'Looking for damaged parts…' }));
+  request += 1;
+  const { data, width, height } = photo.getContext('2d').getImageData(0, 0, photo.width, photo.height);
+  worker.postMessage({ id: request, parts: settings.parts.length, minimum: settings.minimum, photo: { data, width, height } }, [data.buffer]);
+}
+
+function fail(error) {
+  console.error(error);
+  message('The models could not be loaded. Please reload the page.');
+}
+
+worker.onerror = fail;
+worker.onmessage = async ({ data }) => {
+  if (data.ready) {
+    message('Drop a photo here, choose one, or try a sample below.');
+    $('choose').disabled = false;
+    const [first] = $('samples').children;
+    first?.click();
+  } else if (data.error) {
+    fail(data.error);
+  } else if (data.id === request) {
+    result = data.result;
+    show();
+  }
+};
+
+$('choose').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', ({ target }) => {
+  if (target.files[0]) analyse(target.files[0]);
+  target.value = '';
+});
+for (const name of ['dragover', 'dragleave', 'drop']) {
+  $('drop').addEventListener(name, (event) => {
+    event.preventDefault();
+    $('drop').classList.toggle('over', name === 'dragover');
+    if (name === 'drop' && event.dataTransfer.files[0] && !$('choose').disabled) analyse(event.dataTransfer.files[0]);
+  });
+}
+$('country').addEventListener('change', show);
+
+try {
+  const [prices, detector, severity, samples] = await Promise.all(
+    ['prices.json', 'results_detector.json', 'results_severity.json', 'samples.json'].map(read),
+  );
+  settings = { ...prices, minimum: detector.in_the_app.confidence };
+  $('country').append(...settings.countries.map(({ name }, i) => new Option(name, i)));
+  $('country').value = settings.countries.findIndex(({ name }) => name === 'Saudi Arabia');
+  $('stats').append(...[
+    [percent(detector.in_the_app.precision), `of the parts it marks are right (test: ${detector.data.photos.test} photos it had not seen)`],
+    [percent(detector.in_the_app.recall), 'of the damaged parts are found'],
+    [percent(severity.test.accuracy), `of ${severity.photos.test} test photos get the right severity. Always guessing the most common one gets ${percent(severity.test.always_most_common_accuracy)}`],
+  ].map(([value, text]) => element('div', {}, element('b', { textContent: value }), element('span', { textContent: text }))));
+  $('credit').textContent = samples.credit;
+  $('samples').append(...samples.files.map((file, i) => {
+    const button = element('button', { type: 'button' }, element('img', { src: file, alt: `Sample photo ${i + 1}` }));
+    button.addEventListener('click', async () => {
+      if (!$('choose').disabled) analyse(await (await fetch(file)).blob());
+    });
+    return button;
+  }));
+  worker.postMessage({ load: true });
+} catch (error) {
+  fail(error);
+}
+</script>
+</body>
+</html>

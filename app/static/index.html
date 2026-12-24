@@ -368,8 +368,8 @@
         </div>
         <input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden>
         <div class="row">
-          <label style="flex:1;white-space:nowrap">Sensitivity <b id="conf-val" style="color:var(--text)">0.25</b></label>
-          <input type="range" id="conf" min="0.05" max="0.9" step="0.05" value="0.25" style="flex:1.4" oninput="document.getElementById('conf-val').innerText=this.value">
+          <label style="flex:1;white-space:nowrap">Sensitivity <b id="conf-val" style="color:var(--text)">0.15</b></label>
+          <input type="range" id="conf" min="0.05" max="0.9" step="0.05" value="0.15" style="flex:1.4" oninput="document.getElementById('conf-val').innerText=this.value">
         </div>
         <button class="btn lg" id="analyze" style="width:100%" onclick="analyze()">Run AI analysis</button>
         <p class="err" id="an-err"></p>
@@ -439,9 +439,9 @@
       <h2>Common questions</h2>
     </div>
     <div class="reveal">
-      <details class="faq"><summary>How accurate is the AI?</summary><div class="a">Accuracy depends on the photo and has not been published for this version yet. Results are strongest on clear, well-lit exterior photos. Every report includes confidence scores per finding, and heatmaps show what the model looked at — so you can judge each result yourself.</div></details>
+      <details class="faq"><summary>How accurate is the AI?</summary><div class="a">On photos that were not used for training, the severity rating was right for 74% of 248 photos. The part finder is weaker: it found 46% of the damaged parts, and 46% of the parts it marked were right. Results are strongest on clear, close photos of the damage. Every report includes confidence scores per finding, and heatmaps show what the model looked at — so you can judge each result yourself.</div></details>
       <details class="faq"><summary>Can it tell if a car was repainted or previously repaired?</summary><div class="a">Not yet. Detecting resprayed panels and hidden past repairs requires a dedicated model that is on our roadmap. Today Suraya Car assesses visible body damage. For accident history, always combine the report with a VIN history check.</div></details>
-      <details class="faq"><summary>Are the repair costs guaranteed?</summary><div class="a">No — they are calibrated estimates based on US average body-shop pricing, adjusted for your vehicle's brand tier and age. Actual quotes vary by region and shop. Use the range as a negotiation baseline, not a binding quote.</div></details>
+      <details class="faq"><summary>Are the repair costs guaranteed?</summary><div class="a">No — they are rough estimates from a fixed price table, adjusted for your vehicle's brand tier and age. Actual quotes vary by region and shop. Use the range as a negotiation baseline, not a binding quote.</div></details>
       <details class="faq"><summary>What happens to my photos?</summary><div class="a">Photos are processed in memory for the analysis and are not shared with third parties. Assessment results (not the photos) are stored in your account history so you can review past reports.</div></details>
       <details class="faq"><summary>Do you offer an API?</summary><div class="a">Yes. Pro and Business plans include REST API access with per-user API keys. Full interactive documentation is available at /docs once you have a key.</div></details>
     </div>

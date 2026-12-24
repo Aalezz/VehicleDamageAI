@@ -1,0 +1,46 @@
+{
+  "model": "convnext_nano.in12k_ft_in1k",
+  "best_epoch": 20,
+  "validation_macro_f1": {
+    "tf_efficientnetv2_b0.in1k": 0.642,
+    "convnext_nano.in12k_ft_in1k": 0.759,
+    "tiny_vit_11m_224.dist_in22k_ft_in1k": 0.741
+  },
+  "photos": {
+    "train": 1166,
+    "validation": 206,
+    "test": 248
+  },
+  "test": {
+    "accuracy": 0.742,
+    "macro_f1": 0.736,
+    "always_most_common_accuracy": 0.367,
+    "minor_called_severe_or_severe_called_minor": 3
+  },
+  "confusion_matrix": {
+    "rows": "true",
+    "columns": "predicted",
+    "levels": [
+      "minor",
+      "moderate",
+      "severe"
+    ],
+    "counts": [
+      [
+        67,
+        13,
+        2
+      ],
+      [
+        17,
+        45,
+        13
+      ],
+      [
+        1,
+        18,
+        72
+      ]
+    ]
+  }
+}
