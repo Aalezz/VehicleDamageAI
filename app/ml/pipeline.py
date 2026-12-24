@@ -116,7 +116,7 @@ class DamagePipeline:
         if explain and self._gradcam is not None:
             try:
                 from pytorch_grad_cam.utils.image import show_cam_on_image
-                overlay = show_cam_on_image(img, self._gradcam(input_tensor=tensor)[0], use_rgb=True)
+                overlay = show_cam_on_image(img, self._gradcam(input_tensor=tensor, targets=None)[0], use_rgb=True)
             except Exception as exc:
                 logger.warning("Grad-CAM failed: %s", exc)
         return SEVERITY_CLASSES[idx], float(probs[idx]), overlay
